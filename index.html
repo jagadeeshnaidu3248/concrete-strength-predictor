@@ -28,6 +28,9 @@
   label span { font-weight:normal; color:var(--muted); }
   input { width:100%; padding:9px 10px; font-size:15px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--text); }
   input.bad { border-color:#dc2626; }
+  .rng { font-weight:normal; color:var(--muted); white-space:nowrap; }
+  input:disabled { opacity:.45; cursor:not-allowed; }
+  .msg { display:none; color:#dc2626; font-size:12px; margin-top:3px; }
   .hint { font-size:12px; color:var(--muted); margin-top:3px; }
   .results { background:var(--panel); border-radius:12px; padding:16px; }
   .results h2 { font-size:16px; margin:0 0 10px; padding-bottom:8px; border-bottom:2px solid var(--blue); text-align:center; }
@@ -95,16 +98,25 @@ function features(dmax, wb, sta, cab, comp) {
   const raw = [dmax, wb, sta, cab, comp, wb * comp, sta * cab, dmax / (wb + 1e-5)];
   return raw.map((v, i) => Math.fround((v - MODEL.scaler.mean[i]) / MODEL.scaler.scale[i]));
 }
-function update() {
+function fmt(n) { return String(parseFloat(Number(n).toFixed(3))); }
+const msgs = {};
+function readInputs() {
   const v = FIELDS.map(f => parseFloat(el[f[0]].value));
-  let outside = false;
-  FIELDS.forEach((f, i) => {
+  const bad = FIELDS.map((f, i) => {
     const r = MODEL.ranges[f[0]];
-    const bad = !(v[i] >= r.min && v[i] <= r.max);
-    el[f[0]].classList.toggle("bad", bad);
-    if (bad) outside = true;
+    return !(v[i] >= r.min && v[i] <= r.max);
   });
-  if (v.some(Number.isNaN) || v[1] <= 0) { document.getElementById("ts").textContent = "-"; document.getElementById("ft").textContent = "-"; return; }
+  const anyBad = bad.some(Boolean);
+  FIELDS.forEach((f, i) => {
+    el[f[0]].classList.toggle("bad", bad[i]);
+    msgs[f[0]].style.display = bad[i] ? "block" : "none";
+    el[f[0]].disabled = anyBad && !bad[i];      // lock every other box until this one is corrected
+  });
+  return { ok: !anyBad, v };
+}
+function update() {
+  const { ok, v } = readInputs();
+  if (!ok || v[1] <= 0) { ["ts","ft"].forEach(i => document.getElementById(i).textContent = "-"); return; }
   const x = features(...v);
   document.getElementById("ts").textContent = predictTarget("Ten. Str.", x).toFixed(3) + " MPa";
   document.getElementById("ft").innerHTML = predictTarget("Fr. Tough", x).toFixed(3) + " MPa\u00b7m<sup>1/2</sup>";
@@ -112,12 +124,14 @@ function update() {
 (function init() {
   const box = document.getElementById("inputs");
   FIELDS.forEach(([key, label, step]) => {
-    const r = MODEL.ranges[key];
+    const r = MODEL.ranges[key], lo = fmt(r.min), hi = fmt(r.max);
     const d = document.createElement("div");
-    d.innerHTML = `<label>${label}</label><input type="number" step="${step}" value="${r.median}">`;
+    d.innerHTML = `<label>${label} <span class="rng">[${lo} \u2013 ${hi}]</span></label>` +
+      `<input type="number" min="${lo}" max="${hi}" step="${step}" value="${r.median}">` +
+      `<div class="msg">Please enter a value within the specified range.</div>`;
     box.appendChild(d);
-    el[key] = d.querySelector("input");
-    el[key].addEventListener("input", update);
+    const inp = el[key] = d.querySelector("input"), msg = msgs[key] = d.querySelector(".msg");
+    inp.addEventListener("input", update);
   });
   update();
 })();
